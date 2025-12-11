@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Zeitplan-Rechner Ultimate</title>
+  <style>
+    body { 
+      font-family: -apple-system, BlinkMacSystemFont, Arial, sans-serif; 
+      max-width: 460px; margin: 20px auto; padding: 20px; 
+      background: #f5f5f5; 
+    }
+    input, textarea, select { 
+      width: 100%; padding: 10px; margin: 5px 0 10px 0; 
+      border: 1px solid #ddd; border-radius: 8px; font-size: 16px; 
+      box-sizing: border-box; 
+    }
+    textarea { height: 40px; resize: vertical; font-family: inherit; }
+    button { 
+      background: #007AFF; color: white; border: none; padding: 10px; 
+      border-radius: 10px; font-size: 16px; width: 100%; margin: 8px 0; 
+      cursor: pointer; 
+    }
+    button:active { background: #0056cc; }
+    .orange { background: #FF9500; }
+    .gruen { background: #34C759; }
+    .rot { background: #FF3B30; }
+
+    .label { font-weight: 600; color: #555; margin-top: 15px; display: block; }
+    .etappen-container-outer { margin-top: 10px; }
+    .etappe-wrapper { 
+      border: 1px solid #ddd; border-radius: 10px; padding: 12px; 
+      background: #fff; margin-bottom: 10px; 
+    }
+    .etappe-header { font-weight: 600; margin-bottom: 5px; }
+
+    #ergebnis { 
+      background: #fff; padding: 16px; border-radius: 10px; 
+      box-shadow: 0 2px 8px rgba(0,0,0,0.08); margin-top: 15px; 
+    }
+    .abfahrt-zeile { 
+      padding: 12px; margin: 8px 0; 
+      background: linear-gradient(135deg,#e8f4fd,#d1ecf1); 
+      border-radius: 10px; border-left: 5px solid #007AFF; 
+    }
+    .puffer-zeile { 
+      background: linear-gradient(135deg,#fff3cd,#ffeaa7); 
+      border-left: 5px solid #FF9500; 
+    }
+    .abfahrt-route { font-size: 15px; font-weight: 600; margin-bottom: 4px; }
+    .abfahrt-zeiten { display: flex; justify-content: space-between; font-size: 14px; color: #333; }
+    .abfahrt-zeiten span { display: block; }
+    .abfahrt-meta { font-size: 13px; color: #555; margin-top: 4px; }
+
+    .gesamt { 
+      text-align:center; margin: 12px 0 0; padding:8px; 
+      background:#e8f4fd; border-radius:8px; font-size:16px; font-weight:600; 
+    }
+    .countdown { 
+      margin-top:15px; padding:15px; background:#d4edda; border-radius:10px; 
+      text-align:center; font-size:18px; font-weight:600; border:2px solid #28a745; 
+    }
+    .vorlagen-row { display: flex; gap: 10px; margin: 15px 0; }
+    .vorlagen-row select, .vorlagen-row button { flex: 1; }
+  </style>
+</head>
+<body>
+  <h2>🕐 Zeitplan-Rechner Ultimate</h2>
+
+  <label class="label">📄 Plan-Titel</label>
+  <input type="text" id="plantitel" value="Mein Pendelplan">
+
+  <div class="vorlagen-row">
+    <select id="vorlagenSelect">
+      <option value="">📂 Vorlage laden</option>
+    </select>
+    <button class="orange" onclick="vorlageSpeichern()">💾 Vorlage speichern</button>
+  </div>
+
+  <label class="label">⏰ Zielankunft</label>
+  <input type="time" id="zielzeit">
+
+  <div class="etappen-container-outer" id="etappenContainer">
+    <div class="etappe-wrapper" data-id="1">
+      <div class="etappe-header">Etappe 1</div>
+      <label>Beschreibung</label>
+      <textarea id="label1">Von Zuhause → Bahnhof</textarea>
+      <label>Fahrzeit (Min)</label>
+      <input type="number" id="fahr1" value="26" min="0">
+      <label>Puffer davor (Min)</label>
+      <input type="number" id="puffer1" value="0" min="0">
+      <button class="rot" onclick="etappeLoeschen(1)">🗑️ Löschen</button>
+    </div>
+  </div>
+
+  <button class="orange" onclick="etappeHinzufuegen()">➕ Etappe hinzufügen</button>
+
+  <label class="label">⚡ Finaler Puffer (Min)</label>
+  <input type="number" id="pufferFinal" value="5" min="0">
+
+  <button onclick="berechnen()">📊 Berechnen</button>
+  <button class="gruen" id="pdfButton" onclick="speichernAlsPDF()" style="display:none;">📄 PDF speichern</button>
+
+  <div id="ergebnis"></div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+  <script>
+    let etappenAnzahl = 1;
+    let aktuellerPlan = null;
+    let vorlagen = JSON.parse(localStorage.getItem('zeitplanVorlagen')) || {};
+
+    // Initialisierung
+    aktualisiereVorlagen();
+    document.getElementById('vorlagenSelect').addEventListener('change', function() {
+      const name = this.value;
+      if (name && vorlagen[name]) ladeVorlage(vorlagen[name]);
+    });
+
+    function etappeHinzufuegen() {
+      etappenAnzahl++;
+      const container = document.getElementById('etappenContainer');
+      const div = document.createElement('div');
+      div.className = 'etappe-wrapper';
+      div.setAttribute('data-id', etappenAnzahl);
+      div.innerHTML = `
+        <div class="etappe-header">Etappe ${etappenAnzahl}</div>
+        <label>Beschreibung</label>
+        <textarea id="label${etappenAnzahl}">Neue Etappe</textarea>
+        <label>Fahrzeit (Min)</label>
+        <input type="number" id="fahr${etappenAnzahl}" value="10" min="0">
+        <label>Puffer davor (Min)</label>
+        <input type="number" id="puffer${etappenAnzahl}" value="0" min="0">
+        <button class="rot" onclick="etappeLoeschen(${etappenAnzahl})">🗑️ Löschen</button>
+      `;
+      container.appendChild(div);
+      berechnen();
+    }
+
+    function etappeLoeschen(id) {
+      if (etappenAnzahl <= 1) return alert('Mindestens eine Etappe behalten!');
+      const el = document.querySelector(`.etappe-wrapper[data-id="${id}"]`);
+      if (el) {
+        el.remove();
+        etappenAnzahl--;
+        berechnen();
+      }
+    }
+
+    function vorlageSpeichern() {
+      const titel = document.getElementById('plantitel').value.trim();
+      if (!titel) return alert('Bitte Plan-Titel eingeben!');
+      
+      const vorlage = {
+        titel,
+        zielzeit: document.getElementById('zielzeit').value,
+        pufferFinal: document.getElementById('pufferFinal').value,
+        etappen: []
+      };
+
+      for (let i = 1; i <= etappenAnzahl; i++) {
+        const labelEl = document.getElementById(`label${i}`);
+        const fahrEl = document.getElementById(`fahr${i}`);
+        const pufferEl = document.getElementById(`puffer${i}`);
+        if (labelEl && fahrEl && pufferEl) {
+          vorlage.etappen.push({
+            label: labelEl.value,
+            fahr: fahrEl.value,
+            puffer: pufferEl.value
+          });
+        }
+      }
+
+      vorlagen[titel] = vorlage;
+      localStorage.setItem('zeitplanVorlagen', JSON.stringify(vorlagen));
+      aktualisiereVorlagen();
+      alert(`✅ "${titel}" gespeichert!`);
+    }
+
+    function aktualisiereVorlagen() {
+      const select = document.getElementById('vorlagenSelect');
+      select.innerHTML = '<option value="">📂 Vorlage laden</option>';
+      Object.keys(vorlagen).forEach(name => {
+        const option = document.createElement('option');
+        option.value = name;
+        option.textContent = name;
+        select.appendChild(option);
+      });
+    }
+
+    function ladeVorlage(vorlage) {
+      document.getElementById('plantitel').value = vorlage.titel;
+      document.getElementById('zielzeit').value = vorlage.zielzeit;
+      document.getElementById('pufferFinal').value = vorlage.pufferFinal;
+
+      // Etappen zurücksetzen
+      const container = document.getElementById('etappenContainer');
+      container.innerHTML = '';
+      etappenAnzahl = 0;
+
+      vorlage.etappen.forEach((etappe, index) => {
+        etappenAnzahl++;
+        const div = document.createElement('div');
+        div.className = 'etappe-wrapper';
+        div.setAttribute('data-id', etappenAnzahl);
+        div.innerHTML = `
+          <div class="etappe-header">Etappe ${etappenAnzahl}</div>
+          <label>Beschreibung</label>
+          <textarea id="label${etappenAnzahl}">${etappe.label}</textarea>
+          <label>Fahrzeit (Min)</label>
+          <input type="number" id="fahr${etappenAnzahl}" value="${etappe.fahr}" min="0">
+          <label>Puffer davor (Min)</label>
+          <input type="number" id="puffer${etappenAnzahl}" value="${etappe.puffer}" min="0">
+          <button class="rot" onclick="etappeLoeschen(${etappenAnzahl})">🗑️ Löschen</button>
+        `;
+        container.appendChild(div);
+      });
+      berechnen();
+    }
+
+    function berechnen() {
+      const zielInput = document.getElementById('zielzeit').value;
+      if (!zielInput) return;
+
+      const jetzt = new Date();
+      const [hh, mm] = zielInput.split(':').map(Number);
+      const zielDate = new Date(jetzt.getFullYear(), jetzt.getMonth(), jetzt.getDate(), hh, mm);
+
+      const plantitel = document.getElementById('plantitel').value || 'Zeitplan';
+      const pufferFinal = parseInt(document.getElementById('pufferFinal').value || 0);
+
+      let aktuelleZeit = new Date(zielDate);
+      let plan = [];
+      let gesamtMin = pufferFinal;
+
+      // Finaler Puffer
+      const finalAnkunft = new Date(aktuelleZeit);
+      const finalAbfahrt = new Date(finalAnkunft - pufferFinal * 60000);
+      plan.push({
+        route: '⚡ Finaler Puffer',
+        abfahrt: formatZeit(finalAbfahrt),
+        ankunft: formatZeit(finalAnkunft),
+        fahrMin: pufferFinal,
+        pufferMin: 0,
+        istPuffer: true
+      });
+      aktuelleZeit = finalAbfahrt;
+
+      // Etappen
+      for (let i = etappenAnzahl; i >= 1; i--) {
+        const label = document.getElementById(`label${i}`)?.value || `Etappe ${i}`;
+        const fahr = parseInt(document.getElementById(`fahr${i}`)?.value || 0);
+        const puffer = parseInt(document.getElementById(`puffer${i}`)?.value || 0);
+
+        const ankunft = new Date(aktuelleZeit);
+        const abfahrt = new Date(ankunft - fahr * 60000);
+        const vorPuffer = new Date(abfahrt - puffer * 60000);
+
+        plan.unshift({
+          route: label,
+          abfahrt: formatZeit(abfahrt),
+          ankunft: formatZeit(ankunft),
+          fahrMin: fahr,
+          pufferMin: puffer
+        });
+
+        gesamtMin += fahr + puffer;
+        aktuelleZeit = vorPuffer;
+      }
+
+      aktuellerPlan = { titel: plantitel, ziel: formatZeit(zielDate), gesamtMin, plan };
+
+      let html = `<h3 style="margin-bottom: 15px;">${plantitel}</h3>
+                  <p><strong>Ziel:</strong> ${formatZeit(zielDate)}</p>`;
+
+      plan.forEach(e => {
+        const cls = e.istPuffer ? 'abfahrt-zeile puffer-zeile' : 'abfahrt-zeile';
+        html += `
+          <div class="${cls}">
+            <div class="abfahrt-route">${e.route}</div>
+            <div class="abfahrt-zeiten">
+              <span>🚦 ${e.abfahrt}</span>
+              <span>🏁 ${e.ankunft}</span>
+            </div>
+            <div class="abfahrt-meta">
+              ${e.fahrMin > 0 ? `Fahrt ${e.fahrMin}min` : ''}${e.pufferMin > 0 ? ` • Puffer ${e.pufferMin}min` : ''}
+            </div>
+          </div>
+        `;
+      });
+
+      html += `<div class="gesamt">Gesamtdauer: ${Math.floor(gesamtMin/60)}h ${gesamtMin%60}min</div>`;
+
+      // Countdown
+      if (plan[0]) {
+        const ersteAbfahrt = new Date(`${jetzt.toDateString()} ${plan[0].abfahrt}:00`);
+        if (ersteAbfahrt > jetzt) {
+          const minLeft = Math.round((ersteAbfahrt - jetzt) / 60000);
+          html += `<div class="countdown">⏰ Noch ${minLeft} Min bis ${plan[0].route}!</div>`;
+        }
+      }
+
+      document.getElementById('ergebnis').innerHTML = html;
+      document.getElementById('pdfButton').style.display = 'block';
+    }
+
+    function speichernAlsPDF() {
+      if (!aktuellerPlan || !aktuellerPlan.plan) return;
+
+      const ergebnis = document.getElementById('ergebnis');
+      html2canvas(ergebnis, {
+        scale: 2,
+        useCORS: true,
+        allowTaint: true,
+        backgroundColor: '#ffffff'
+      }).then(canvas => {
+        const imgData = canvas.toDataURL('image/png');
+        const { jsPDF } = window.jspdf;
+        const pdf = new jsPDF('p', 'mm', 'a4');
+        
+        const imgWidth = 210;
+        const pageHeight = 295;
+        const imgHeight = (canvas.height * imgWidth) / canvas.width;
+        let heightLeft = imgHeight;
+        let position = 10;
+
+        pdf.addImage(imgData, 'PNG', 0, position, imgWidth, imgHeight);
+        heightLeft -= pageHeight;
+
+        while (heightLeft >= 0) {
+          position = heightLeft - imgHeight + 10;
+          pdf.addPage();
+          pdf.addImage(imgData, 'PNG', 0, position, imgWidth, imgHeight);
+          heightLeft -= pageHeight;
+        }
+
+        const dateStr = new Date().toISOString().slice(0,10);
+        pdf.save(`${aktuellerPlan.titel.replace(/[^a-zA-Z0-9]/g,'_')}_${dateStr}.pdf`);
+      });
+    }
+
+    function formatZeit(date) {
+      return date.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit', hour12: false });
+    }
+  </script>
+</body>
+</html>
